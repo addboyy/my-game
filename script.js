@@ -297,6 +297,17 @@ const CAR_COUNT = TRACK.carCount;   // 트랙마다 다르다 (트랙 목록에�
 let cars = [];
 const CAR_RESPAWN_AHEAD = 2500;   // 자동차가 멀어지면 의자보다 이만큼 앞에 다시 나타난다
 const CAR_RESPAWN_BEHIND = 1500;  // 의자보다 이만큼 뒤로 처지면 다시 나타나게 한다
+// ===== 추격하는 순찰차 (12장: 규칙 기반 "AI") =====
+// 의자 뒤에서 트랙을 따라 쫓아온다. 의자보다 느려서 잘 달리면 못 따라오지만, 부딪혀서 느려지면 따라잡힌다
+// 가까워지면 조금 빨라지고, 옆으로도 의자가 있는 쪽으로 천천히 붙는다. 연습 서킷에는 없다
+const CHASER_START_BEHIND = 700;          // 출발할 때 의자보다 이만큼 뒤에서
+const CHASER_SPEED = CHAIR_SPEED * 0.7;   // 평소 속도 (의자 최고 속도의 70%)
+const CHASER_RUSH_SPEED = CHAIR_SPEED * 0.82;   // 가까울 때 속도 (82%: 그래도 의자보다 느리다)
+const CHASER_SENSE = 600;                 // 이 거리 안에 들어오면 빨라진다
+const CHASER_MAX_GAP = 1800;              // 이보다 멀어지면 이 거리까지 따라붙는다 (너무 멀리 떨어져 잊히지 않게)
+const CHASER_SIDE_SPEED = 2.5;            // 옆으로 의자 쪽에 붙는 속도 (한 프레임에 픽셀)
+const CHASER_KNOCKBACK = 600;             // 의자를 잡으면 이만큼 뒤로 물러난다 (연달아 잡지 않게)
+const chaser = { s: 0, offset: 0, rushing: false, active: !TRACK.training };   // offset: 길 가운데에서 옆으로 떨어진 거리
 const CAR_GAP = CAR_HEIGHT * 1.5; // 같은 차선 앞차와 이보다 가까워지지 않는다 (차 가운데끼리 거리. 겹치거나 뚫고 지나가지 않게)
 const CAR_INSIDE_BUILDING = 150;  // 결승을 지나 이만큼 더 가면 강의실 건물 안에 완전히 가려진다
 
@@ -374,6 +385,7 @@ crosswalks = findCrosswalks();
 createCars();
 createCones();
 createCrossers();
+resetChaser();   // 12장: 순찰차 출발 자리
 
 // ===== 키보드 입력 (2D 버전과 같다) =====
 // 영어 글자 키(R, T, M, D)가 눌렸나: 대문자·소문자, 그리고 한글 입력 상태도 받는다
@@ -960,6 +972,13 @@ for (let i = 0; i < CAR_COUNT; i++) {
   carModels.push(makeCar());
   scene.add(carModels[i]);
 }
+// 순찰차 모델: 자동차 모델을 파랗게 칠하고 지붕에 빨강·파랑 경광등
+const chaserModel = makeCar();
+chaserModel.children[0].material = mat(0x2a6fdb);
+chaserModel.add(part(new THREE.BoxGeometry(18, 7, 14), new THREE.MeshBasicMaterial({ color: 0xff3030 }), -10, 47, 8));
+chaserModel.add(part(new THREE.BoxGeometry(18, 7, 14), new THREE.MeshBasicMaterial({ color: 0x3060ff }), 10, 47, 8));
+chaserModel.visible = chaser.active;
+scene.add(chaserModel);
 const studentModels = students.map(function () { const m = makeStudent(); scene.add(m); return m; });
 const crosserModels = crossers.map(function () { const m = makeStudent(); scene.add(m); return m; });
 let coneModels = [];
@@ -1021,6 +1040,14 @@ function render3D() {
   boostFlame.scale.set(1, 0.8 + Math.random() * 0.5, 1);
   // 무적 시간에는 깜빡인다
   chairModel.visible = !(hitCooldown > 0 && Math.floor(hitCooldown / 5) % 2 === 0);
+
+  // 순찰차 (12장)
+  if (chaser.active) {
+    const pose = carPose(chaser.s, chaser.offset / LANE_OFFSET, true);
+    const h = chaser.s >= 0 && chaser.s <= TRACK_LENGTH ? heightAtS(chaser.s) : 0;
+    chaserModel.position.set(pose.x, h, pose.y);
+    chaserModel.rotation.set(Math.atan(slopeAtS(Math.max(0, chaser.s))), -pose.angle, 0, "YXZ");
+  }
 
   // 자동차
   for (let i = 0; i < cars.length; i++) {
@@ -1435,6 +1462,14 @@ function updateHud() {
   miniCtx.beginPath();
   miniCtx.arc(miniX(FINISH.x), miniY(FINISH.y), 5, 0, Math.PI * 2);
   miniCtx.fill();
+  if (chaser.active) {
+    // 순찰차: 파란 점
+    const cp = pointAt(Math.max(0, chaser.s));
+    miniCtx.fillStyle = "#3d8bff";
+    miniCtx.beginPath();
+    miniCtx.arc(miniX(cp.x), miniY(cp.y), 3.5, 0, Math.PI * 2);
+    miniCtx.fill();
+  }
   miniCtx.fillStyle = "#ff4d4d";
   miniCtx.beginPath();
   miniCtx.arc(miniX(chairX + CHAIR_SIZE / 2), miniY(chairY + CHAIR_SIZE / 2), 4, 0, Math.PI * 2);
@@ -1832,6 +1867,8 @@ function updateGame() {
     }
   }
 
+  updateChaser();
+
   // 흔들림 시계를 조금 앞으로 돌린다 (풀잎 흔들림에 쓴다)
   swayTime = swayTime + SWAY_SPEED;
 
@@ -1945,6 +1982,7 @@ function resetGame() {
   score = 0;
   finishSeconds = 0;
   carSpeedRate = CAR_SPEED_START;   // 난이도도 처음으로
+  resetChaser();                    // 순찰차도 출발 자리로
   lapDistance = 0;                  // 연습 서킷 랩도 처음으로
   lapLastS = START_LINE_S - 150;
   lapsDone = 0;
@@ -2205,8 +2243,13 @@ function hitObstacle(box) {
     chairVX = chairVX * 0.3;
     chairVY = chairVY * 0.3;
     slowTimer = SLOW_FRAMES;
-    hitMessage = "슬로우!";
-    playSound(box.type === "cone" ? "cone" : "student");
+    hitMessage = box.type === "chaser" ? "순찰차에 잡혔다!" : "슬로우!";
+    if (box.type === "chaser") {
+      playSound("crash");
+      chaser.s = chaser.s - CHASER_KNOCKBACK;   // 잡은 순찰차는 뒤로 물러난다
+    } else {
+      playSound(box.type === "cone" ? "cone" : "student");
+    }
     // 콘은 튕겨 나가서 사라진다 (배열에서 빼낸다)
     if (box.type === "cone") {
       cones.splice(box.index, 1);
@@ -2228,6 +2271,19 @@ function getChairHitbox() {
 // 하나마다 { x, y, width, height, type: 무엇인지, bridge: 고가 위인지, index: 배열 몇 번째인지 }
 function getObstacleHitboxes() {
   const boxes = [];
+
+  // 순찰차 (12장): 자동차처럼 돌아간 차를 감싸는 사각형
+  if (chaser.active) {
+    const pose = carPose(chaser.s, chaser.offset / LANE_OFFSET, true);
+    const w = CAR_WIDTH - CAR_HITBOX_SHRINK;
+    const h = CAR_HEIGHT - CAR_HITBOX_SHRINK;
+    const cos = Math.abs(Math.cos(pose.angle));
+    const sin = Math.abs(Math.sin(pose.angle));
+    const box = boxAround(pose.x, pose.y, w * cos + h * sin, w * sin + h * cos);
+    box.type = "chaser";
+    box.bridge = pose.bridge;
+    boxes.push(box);
+  }
 
   // 자동차: 돌아가 있으니, 돌아간 차를 감싸는 사각형의 가로·세로를 계산한다
   // (세로로 선 차는 좁고 길게, 가로로 누운 차는 넓고 짧게)
@@ -2395,6 +2451,32 @@ function freeCarSpot(s, self) {
     if (free) return tryS;
   }
   return s;
+}
+
+// ===== 순찰차 출발 자리 (처음과 다시 시작할 때) =====
+function resetChaser() {
+  chaser.s = START_LINE_S - 150 - CHASER_START_BEHIND;
+  chaser.offset = 0;
+  chaser.rushing = false;
+}
+
+// ===== 순찰차 움직이기 (달리는 중 매 프레임): 규칙 기반 추격 =====
+// ① 트랙을 따라 의자 쪽으로 간다. 멀면 천천히, 가까우면 조금 빨리 (둘 다 의자 최고 속도보다 느리다)
+// ② 옆으로도 의자가 있는 쪽으로 조금씩 붙는다
+function updateChaser() {
+  if (!chaser.active) return;
+  const gap = chairS - chaser.s;                 // 의자가 얼마나 앞에 있나 (트랙 거리)
+  chaser.rushing = gap < CHASER_SENSE;
+  if (gap > 0) {
+    const speed = (chaser.rushing ? CHASER_RUSH_SPEED : CHASER_SPEED) * carSpeedRate;   // 난이도 곡선도 같이 받는다
+    chaser.s = chaser.s + Math.min(speed, gap);  // 의자를 앞질러 가지는 않는다
+  }
+  if (gap > CHASER_MAX_GAP) chaser.s = chairS - CHASER_MAX_GAP;
+  // 의자가 길 가운데에서 옆으로 얼마나 떨어져 있나 (트랙 진행 방향의 오른쪽이 +)
+  const p = trackSamples[chairTrackIndex];
+  const chairOffset = (chairX + CHAIR_SIZE / 2 - p.x) * -p.ty + (chairY + CHAIR_SIZE / 2 - p.y) * p.tx;
+  const target = Math.max(-(ROAD_HALF - 30), Math.min(ROAD_HALF - 30, chairOffset));
+  chaser.offset = chaser.offset + Math.max(-CHASER_SIDE_SPEED, Math.min(CHASER_SIDE_SPEED, target - chaser.offset));
 }
 
 function createCars() {
