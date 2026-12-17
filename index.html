@@ -28,9 +28,22 @@
     <div id="wrong-way">⚠ 역주행 중!<small>강의실은 반대 방향이에요</small></div>
     <div id="flash"></div>
     <div id="result">
-      <div id="result-title"></div>
-      <div id="result-lines"></div>
-      <div class="hint">R: 다시 달리기 · T: 트랙 선택</div>
+      <div class="result-main">
+        <div id="result-title"></div>
+        <div id="result-lines"></div>
+        <!-- 11장: 온라인 랭킹 등록 (도착했을 때만 보인다). 닉네임만 받는다 -->
+        <div id="rank-entry">
+          <input id="rank-name" maxlength="8" placeholder="닉네임 (최대 8자)" autocomplete="off">
+          <button id="rank-submit">랭킹 등록</button>
+        </div>
+        <div id="rank-status"></div>
+        <div class="hint">N: 닉네임 입력 · R: 다시 달리기 · T: 트랙 선택</div>
+      </div>
+      <!-- 11장: 온라인 랭킹 TOP 10 -->
+      <div id="rank-panel">
+        <div class="rank-title">온라인 랭킹 TOP 10</div>
+        <ol id="rank-list"></ol>
+      </div>
     </div>
     <div id="sound" class="panel"></div>
     <div id="select">

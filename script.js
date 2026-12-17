@@ -395,6 +395,19 @@ function isLetterKey(e, letter) {
   return e.key === letter.toLowerCase() || e.key === letter || e.code === "Key" + letter;
 }
 document.addEventListener("keydown", function (e) {
+  // 11장: 닉네임 입력 칸에서 친 키는 게임 조작으로 쓰지 않는다 (R을 쳤는데 다시 시작되면 안 되니까)
+  if (e.target && e.target.tagName === "INPUT") {
+    if (e.key === "Enter") { e.preventDefault(); submitScore(); }
+    if (e.key === "Escape") e.target.blur();   // Esc: 입력 칸에서 나오기 → R·T 키를 다시 쓸 수 있다
+    return;
+  }
+  // N 키: 결과 화면에서 닉네임 입력 칸으로 (한글 입력 상태의 "ㅜ"도 받게 e.code도 본다)
+  if (isLetterKey(e, "N") && gameState === "finished" && rankEntry.style.display !== "none" && !rankSubmitted) {
+    e.preventDefault();   // 입력 칸에 "n"이 들어가지 않게
+    rankNameInput.focus();
+    return;
+  }
+
   // 방향키·스페이스바로 페이지가 스크롤되지 않게 막는다
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Control", "Enter"].includes(e.key)) {
     e.preventDefault();
@@ -508,6 +521,22 @@ const CAR_SPEED_MAX = TRACK.carSpeedMax;       // 상한: 이보다 빨라지지
 const LEVEL_UP_SECONDS = 10;      // 몇 초마다 어려워지나
 let carSpeedRate = CAR_SPEED_START;    // 지금 자동차 속도 배율
 let nextLevelUp = LEVEL_UP_SECONDS;    // 다음에 어려워질 시점 (출발 후 초). 한 번만 올리려고 다음 시점을 미뤄 둔다
+
+// ===== 온라인 랭킹 (11장): Supabase =====
+// ⚠️ 여기에는 "공개용 키"만 넣는다 (sb_publishable_... 또는 anon). 비밀 키(sb_secret_..., service_role)는 절대 넣지 말 것
+// 공개용 키는 누구나 볼 수 있다 (F12로 이 파일이 다 보인다). 그래서 비밀로 지키는 게 아니라,
+// Supabase 표의 접근 규칙(RLS)으로 "읽기와 등록만" 되게 막아서 지킨다 (보안점검.md 참고)
+// 둘 중 하나라도 비어 있으면 랭킹 기능은 꺼진 채로 게임만 돌아간다
+const SUPABASE_URL = "";            // 프로젝트 URL (예: https://abcd1234.supabase.co)
+const SUPABASE_KEY = "";            // 공개용 키 — 비밀 키를 넣지 말 것
+const RANKING_ENABLED = SUPABASE_URL !== "" && SUPABASE_KEY !== "";
+const RANK_MAX_SCORE = 1000000;     // 이보다 큰 점수는 보내지 않는다 (같은 제한이 서버 표 규칙에도 있다)
+const RANK_NAME_MAX = 8;            // 닉네임 최대 글자 수 (서버 표 규칙에도 같은 제한)
+const RANK_TIMEOUT_MS = 6000;       // 서버가 이만큼 답이 없으면 실패로 본다
+let rankShownForResult = false;     // 이번 결과 화면에서 랭킹을 이미 불러왔나 (한 판에 한 번만 부르려고)
+let rankSubmitted = false;          // 이번 판 기록을 이미 등록했나 (두 번 등록되지 않게)
+let rankSubmitting = false;         // 지금 등록 요청을 보내는 중인가
+let myRankName = "";                // 방금 등록한 닉네임 (목록에서 내 기록을 초록색으로)
 
 // ===== 소리 (8장, 9장) =====
 // 8장: 소리 파일 없이 Web Audio로 그 자리에서 만든 소리 (카운트다운, 부스터, 도착, 시간 초과)
@@ -1512,8 +1541,14 @@ function updateHud() {
 
   if (gameState !== "finished" && gameState !== "gameover") {
     hud.result.style.display = "none";
+    rankShownForResult = false;
+    if (document.activeElement === rankNameInput) rankNameInput.blur();
   } else {
     hud.result.style.display = "flex";
+    if (!rankShownForResult) {
+      rankShownForResult = true;
+      onResultScreen();   // 11장: 결과 화면에 들어온 순간 한 번만 (매 프레임 서버를 부르지 않게)
+    }
     if (gameState === "finished") {
       hud.resultTitle.textContent = "강의실 도착!";
       hud.resultTitle.style.color = "#ffd84d";
@@ -2451,6 +2486,124 @@ function freeCarSpot(s, self) {
     if (free) return tryS;
   }
   return s;
+}
+
+// ===== 온라인 랭킹 (11장) =====
+const rankEntry = document.getElementById("rank-entry");
+const rankNameInput = document.getElementById("rank-name");
+const rankSubmitButton = document.getElementById("rank-submit");
+const rankStatus = document.getElementById("rank-status");
+const rankList = document.getElementById("rank-list");
+rankSubmitButton.addEventListener("click", function () { submitScore(); });
+
+// Supabase에 보낼 신분증(헤더). 새 공개용 키(sb_publishable_)는 apikey만, 예전 anon 키는 Authorization도 같이
+function supabaseHeaders() {
+  const headers = { apikey: SUPABASE_KEY };
+  if (!SUPABASE_KEY.startsWith("sb_publishable_")) headers.Authorization = "Bearer " + SUPABASE_KEY;
+  return headers;
+}
+
+// fetch + 시간 제한: RANK_TIMEOUT_MS 안에 답이 없으면 포기한다 (서버가 느려도 기다리다 멈추지 않게)
+async function fetchWithTimeout(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, RANK_TIMEOUT_MS);
+  try {
+    return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 랭킹 목록에 줄 하나 넣기. 남이 쓴 닉네임이라 반드시 textContent로 (innerHTML을 쓰면 남이 적은 코드가 실행될 수 있다)
+function addRankLine(text, mine) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (mine) li.className = "mine";
+  rankList.appendChild(li);
+}
+
+// 결과 화면에 들어온 순간: 등록 칸을 보일지 정하고, 랭킹을 불러온다
+function onResultScreen() {
+  rankSubmitted = false;
+  rankSubmitting = false;
+  rankStatus.textContent = "";
+  const canSubmit = gameState === "finished" && score > 0 && RANKING_ENABLED;
+  rankEntry.style.display = canSubmit ? "flex" : "none";
+  rankNameInput.disabled = false;
+  rankSubmitButton.disabled = false;
+  rankNameInput.value = loadRankName();
+  if (gameState === "finished" && !RANKING_ENABLED) rankStatus.textContent = "온라인 랭킹은 아직 설정 전이에요";
+  loadRanking();
+}
+
+// 상위 10개 불러오기: 이 트랙 기록만, 점수 높은 순
+async function loadRanking() {
+  rankList.textContent = "";
+  if (!RANKING_ENABLED) {
+    addRankLine("온라인 랭킹 준비 중이에요");
+    return;
+  }
+  addRankLine("랭킹 불러오는 중...");
+  try {
+    const url = SUPABASE_URL + "/rest/v1/scores?select=name,score&track=eq." + TRACK_INDEX + "&order=score.desc,created_at.asc&limit=10";
+    const res = await fetchWithTimeout(url, { headers: supabaseHeaders() });
+    if (!res.ok) throw new Error("응답 " + res.status);
+    const rows = await res.json();   // [{ name: "지민", score: 1086 }, ...]
+    rankList.textContent = "";
+    if (rows.length === 0) addRankLine("아직 기록이 없어요. 첫 기록을 남겨 보세요!");
+    for (let i = 0; i < rows.length; i++) {
+      addRankLine((i + 1) + ". " + rows[i].name + " — " + rows[i].score, rankSubmitted && rows[i].name === myRankName && rows[i].score === score);
+    }
+  } catch (e) {
+    rankList.textContent = "";
+    addRankLine("랭킹을 불러올 수 없습니다");   // 실패해도 게임은 그대로 (R·T 키는 계속 된다)
+  }
+}
+
+// 이번 판 기록 등록: 닉네임(1~8자, 비면 "익명")과 점수, 트랙 번호. 등록 시각은 서버가 정한다
+async function submitScore() {
+  if (!RANKING_ENABLED || rankSubmitted || rankSubmitting || gameState !== "finished") return;
+  const value = Math.floor(Number(score));
+  if (!(value > 0 && value <= RANK_MAX_SCORE)) return;   // 비정상 점수는 보내지 않는다 (진짜 막는 건 서버 규칙)
+  const name = rankNameInput.value.replace(/\s+/g, " ").trim().slice(0, RANK_NAME_MAX) || "익명";
+  rankSubmitting = true;
+  rankSubmitButton.disabled = true;
+  rankStatus.textContent = "등록 중...";
+  try {
+    const res = await fetchWithTimeout(SUPABASE_URL + "/rest/v1/scores", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json", Prefer: "return=minimal" }, supabaseHeaders()),
+      body: JSON.stringify({ name: name, score: value, track: TRACK_INDEX }),
+    });
+    if (!res.ok) throw new Error("응답 " + res.status);
+    rankSubmitted = true;
+    myRankName = name;
+    saveRankName(name);
+    rankNameInput.disabled = true;
+    rankNameInput.blur();
+    rankStatus.textContent = "등록 완료!";
+    loadRanking();   // 내 기록이 들어간 목록으로 다시
+  } catch (e) {
+    rankSubmitButton.disabled = false;
+    rankStatus.textContent = "등록 실패 — 오프라인일 수 있어요 (Enter 다시 시도 · Esc 나가기)";
+  }
+  rankSubmitting = false;
+}
+
+// 마지막으로 쓴 닉네임 기억하기 (내 브라우저에만, 편하라고)
+function loadRankName() {
+  try {
+    return localStorage.getItem("chairDrift.rankName") || "";
+  } catch (e) {
+    return "";
+  }
+}
+function saveRankName(name) {
+  try {
+    localStorage.setItem("chairDrift.rankName", name);
+  } catch (e) {
+    // 저장소를 못 쓰면 건너뛴다
+  }
 }
 
 // ===== 순찰차 출발 자리 (처음과 다시 시작할 때) =====
