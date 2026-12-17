@@ -2842,3 +2842,16 @@ function saveMuted(value) {
     // 저장소를 못 쓰면 저장만 건너뛴다
   }
 }
+
+// ===== 11장 Step 1: fetch 연습 (키가 필요 없는 공개 API) =====
+// GitHub 공개 API로 내 저장소 정보를 가져와 콘솔에 찍어 본다. 게임 코드와는 상관없는 연습용 함수
+async function fetchPractice() {
+  try {
+    const res = await fetch("https://api.github.com/repos/addboyy/my-game");   // 요청을 보낸다 (답이 올 때까지 기다린다)
+    const data = await res.json();                                           // 받은 글자(JSON)를 객체로 바꾼다 (이것도 기다린다)
+    console.log("fetch 연습 — 저장소 이름:", data.name, "/ 공개:", !data.private, "/ 마지막 푸시:", data.pushed_at);
+  } catch (e) {
+    console.log("fetch 연습 — 불러오지 못했습니다 (게임은 계속됩니다)", e.message);   // 인터넷이 끊겨도 여기로 와서 게임은 멈추지 않는다
+  }
+}
+// fetchPractice();   // 확인 끝 (온라인: 콘솔에 저장소 정보 / 오프라인: catch로 가고 게임은 계속) — 연습이라 호출은 꺼 둔다
