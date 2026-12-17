@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>화면 흔들림 최소 예제 (12장 혼자 배우기)</title>
+  <link rel="icon" href="images/chair.svg">
+  <!--
+    12장 Step 4: 모르는 것 하나(화면 흔들림, screen shake)를 2.5의 1~3단계로 배워 보는 최소 예제
+    1. 찾아본 곳 (공식 문서 / MDN)
+       - MDN CanvasRenderingContext2D.translate(): https://developer.mozilla.org/ko/docs/Web/API/CanvasRenderingContext2D/translate
+       - MDN CanvasRenderingContext2D.save() / restore(): https://developer.mozilla.org/ko/docs/Web/API/CanvasRenderingContext2D/save
+    2. 가장 작은 예제: 그리기 전에 붓(ctx)을 무작위로 조금 옮기고(translate), 흔들림 세기를 매 프레임 줄인다
+    3. 숫자 하나 고쳐 보기: 아래 SHAKE_POWER, SHAKE_FADE를 바꿔 보기
+    내 게임과 닮은 것: 2D 버전(5주차) 카메라가 ctx.translate로 맵을 민 것과 같은 원리 (카메라를 잠깐 흔드는 것)
+    내 게임 파일은 건드리지 않는다
+  -->
+  <style>
+    body { margin: 0; background: #2b2b2b; color: #ddd; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+    canvas { border: 1px solid #fff; max-width: 100%; }
+    p { font-size: 14px; }
+  </style>
+</head>
+<body>
+  <p>스페이스바(또는 화면 클릭)를 누르면 쾅! 하고 화면이 흔들린다</p>
+  <canvas id="c" width="480" height="320"></canvas>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+
+    // 숫자 바꿔 보기
+    const SHAKE_POWER = 14;   // 처음 흔들리는 세기 (픽셀). 크게 하면 더 세게 흔들린다
+    const SHAKE_FADE = 0.88;  // 매 프레임 세기가 이 비율로 줄어든다. 1에 가까울수록 오래 흔들린다
+
+    let shake = 0;            // 지금 흔들림 세기 (0이면 안 흔들림)
+
+    function hit() { shake = SHAKE_POWER; }
+    document.addEventListener("keydown", function (e) { if (e.key === " ") { e.preventDefault(); hit(); } });
+    canvas.addEventListener("click", hit);
+
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();                                     // 붓 상태 저장
+      const dx = (Math.random() * 2 - 1) * shake;     // -shake ~ +shake 사이 무작위
+      const dy = (Math.random() * 2 - 1) * shake;
+      ctx.translate(dx, dy);                          // 핵심 한 줄: 그리기 전에 화면 전체를 조금 옮긴다
+
+      // 장면: 도로와 의자 (흔들리는 건 이 장면 전체)
+      ctx.fillStyle = "#4d4d4d"; ctx.fillRect(140, 0, 200, 320);
+      ctx.fillStyle = "#f2c200"; for (let y = 10; y < 320; y += 50) ctx.fillRect(236, y, 8, 30);
+      ctx.fillStyle = "#d94fb4"; ctx.fillRect(215, 200, 50, 50);
+
+      ctx.restore();                                  // 붓을 원래대로 (글자는 안 흔들리게)
+
+      ctx.fillStyle = "#fff"; ctx.font = "14px sans-serif";
+      ctx.fillText("흔들림 세기: " + shake.toFixed(1), 10, 20);
+
+      shake = shake * SHAKE_FADE;                     // 점점 약해진다
+      if (shake < 0.1) shake = 0;
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
