@@ -236,6 +236,12 @@ body {
   font-weight: bold;
   margin-bottom: 20px;
 }
+#result-message {
+  margin: -8px 0 14px;
+  color: #7ec8ff;
+  font-size: 19px;
+  font-weight: bold;
+}
 #result-lines {
   font-size: 21px;
   font-weight: bold;

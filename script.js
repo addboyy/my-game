@@ -2488,6 +2488,29 @@ function freeCarSpot(s, self) {
   return s;
 }
 
+// ===== 결과 화면 메시지 (12장, 방식 A: AI로 미리 만들어 둔 messages.json) =====
+// 게임을 열 때 한 번만 불러 둔다 (게임 루프 안에서 부르지 않는다). 못 불러오면 기본 메시지 하나로
+const RESULT_MESSAGE_FALLBACK = { gameover: ["다음엔 꼭 출석하자!"], low: ["도착 성공!"], mid: ["도착 성공!"], high: ["도착 성공!"] };
+let resultMessages = RESULT_MESSAGE_FALLBACK;
+const resultMessageEl = document.getElementById("result-message");
+async function loadResultMessages() {
+  try {
+    const res = await fetch("messages.json");
+    if (!res.ok) throw new Error("응답 " + res.status);
+    const data = await res.json();
+    if (Array.isArray(data.gameover) && Array.isArray(data.low) && Array.isArray(data.mid) && Array.isArray(data.high)) resultMessages = data;
+  } catch (e) {
+    resultMessages = RESULT_MESSAGE_FALLBACK;   // 파일을 직접 열었거나(file://) 인터넷이 끊겨도 게임은 그대로
+  }
+}
+loadResultMessages();
+// 점수대에 맞는 목록에서 하나를 무작위로 (결과 화면에 들어올 때마다 다시 고른다)
+function showResultMessage() {
+  let list = resultMessages.gameover;
+  if (gameState === "finished") list = score >= 600 ? resultMessages.high : score >= 300 ? resultMessages.mid : resultMessages.low;
+  resultMessageEl.textContent = list[Math.floor(Math.random() * list.length)];
+}
+
 // ===== 온라인 랭킹 (11장) =====
 const rankEntry = document.getElementById("rank-entry");
 const rankNameInput = document.getElementById("rank-name");
@@ -2524,6 +2547,7 @@ function addRankLine(text, mine) {
 
 // 결과 화면에 들어온 순간: 등록 칸을 보일지 정하고, 랭킹을 불러온다
 function onResultScreen() {
+  showResultMessage();   // 12장: 미리 만든 메시지 하나
   rankSubmitted = false;
   rankSubmitting = false;
   rankStatus.textContent = "";
