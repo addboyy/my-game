@@ -527,8 +527,8 @@ let nextLevelUp = LEVEL_UP_SECONDS;    // 다음에 어려워질 시점 (출발 
 // 공개용 키는 누구나 볼 수 있다 (F12로 이 파일이 다 보인다). 그래서 비밀로 지키는 게 아니라,
 // Supabase 표의 접근 규칙(RLS)으로 "읽기와 등록만" 되게 막아서 지킨다 (보안점검.md 참고)
 // 둘 중 하나라도 비어 있으면 랭킹 기능은 꺼진 채로 게임만 돌아간다
-const SUPABASE_URL = "";            // 프로젝트 URL (예: https://abcd1234.supabase.co)
-const SUPABASE_KEY = "";            // 공개용 키 — 비밀 키를 넣지 말 것
+const SUPABASE_URL = "https://etvmjqmexojmcqzhrywd.supabase.co";   // 프로젝트 URL
+const SUPABASE_KEY = "sb_publishable_5C9_CrwHGCHRfhw7S-dHwA_l6OYm10v";   // 공개용 키 — 비밀 키를 넣지 말 것
 const RANKING_ENABLED = SUPABASE_URL !== "" && SUPABASE_KEY !== "";
 const RANK_MAX_SCORE = 1000000;     // 이보다 큰 점수는 보내지 않는다 (같은 제한이 서버 표 규칙에도 있다)
 const RANK_NAME_MAX = 8;            // 닉네임 최대 글자 수 (서버 표 규칙에도 같은 제한)
